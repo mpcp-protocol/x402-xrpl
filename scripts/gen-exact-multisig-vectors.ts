@@ -300,6 +300,42 @@ export function buildVectors() {
       multiSigned([s1, s2]),
       states({ [s2.address]: funded({ masterDisabled: true }) }),
     ),
+    // rippled Transactor::checkMultiSign, src/libxrpl/tx/Transactor.cpp
+    // https://github.com/XRPLF/rippled/blob/09606be2bef50bd6f506f129105c475af4e70cdb/src/libxrpl/tx/Transactor.cpp#L1149-L1306
+    // The master-key branch (signingAcctIDFromPubKey == signer account) returns
+    // tefMASTER_DISABLED when lsfDisableMaster is set and does not read RegularKey.
+    rejects(
+      "multisig_signer_master_disabled_regular_key_self",
+      "A signer with lsfDisableMaster signs with its master key even though RegularKey equals its own address",
+      "§10.1.3 (checkMultiSign: RegularKey equal to the account is not a master-key substitute)",
+      [
+        "multisig_signer_not_authorized",
+        "invalid_exact_xrpl_payload_multisig_signer_not_authorized",
+      ],
+      multiSigned([s1, s2]),
+      states({
+        [s2.address]: funded({
+          masterDisabled: true,
+          regularKey: s2.address,
+        }),
+      }),
+    ),
+    rejects(
+      "multisig_signer_key_matches_neither",
+      "A funded signer signs with a key that derives to neither its address nor its RegularKey",
+      "§10.1.3",
+      [
+        "multisig_signer_not_authorized",
+        "invalid_exact_xrpl_payload_multisig_signer_not_authorized",
+      ],
+      multiSigned([s1, { as: s2.address, key: outsider }]),
+      states({
+        [s2.address]: funded({
+          masterDisabled: false,
+          regularKey: regularKeyHolder.address,
+        }),
+      }),
+    ),
     rejects(
       "multisig_unfunded_signer_wrong_key",
       "A signer account that does not exist on the ledger signs with a key that is not its own master key",

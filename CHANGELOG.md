@@ -2,15 +2,26 @@
 
 ## Unreleased
 
+### Fixed
+
+- Multisig signer checks in `verifyExactPayload` follow rippled
+  `Transactor::checkMultiSign`. A signer account that does not exist is still
+  accepted when its key derives to that address. A signer with
+  `lsfDisableMaster` that signs with its master key is refused even when
+  `RegularKey` equals its own address. The single-signer path is unchanged
+  and still follows `checkSingleSign`, which accepts that `RegularKey` match.
+
 ### Added
 
 - Deterministic conformance vectors for `exact` multisig verification
-  (`conformance/exact_multisig_vectors.json`, 19 cases), following §10.1 of
+  (`conformance/exact_multisig_vectors.json`, 21 cases), following §10.1 of
   the x402 XRPL `exact` spec. Each failing case records the adapter's error
   code and its proposed §10.1 spec identifier, including
   `invalid_exact_xrpl_payload_multisig_signers_malformed` for the structural
   `Signers` failures the adapter reports as `invalid_transaction` (file format
   version 2). Regenerate with `pnpm vectors:exact-multisig`. See `CONFORMANCE.md`.
+  New cases: `multisig_signer_master_disabled_regular_key_self` and
+  `multisig_signer_key_matches_neither`.
 
 ## 0.5.1 (2026-11-08)
 

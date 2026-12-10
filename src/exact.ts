@@ -439,7 +439,7 @@ export async function verifyExactPayload(
         network,
         c.account,
         c.pub,
-        { code: "multisig_signer_not_authorized" },
+        { code: "multisig_signer_not_authorized", multiSign: true },
       ),
     );
     // Later rejections are superseded by the one thrown; keep them handled.
@@ -486,7 +486,19 @@ export async function verifyExactPayload(
   };
 }
 
-/** A signing key authorizes an account iff it is the account's (enabled) master key or its regular key. */
+/**
+ * Authorize `signingPubKey` for `account`.
+ *
+ * `multiSign` follows rippled `Transactor::checkMultiSign`: a public key that
+ * derives to the account is the master key, so a disabled master key is
+ * refused even when `RegularKey` equals the account. Any other key must
+ * derive to `RegularKey`. An account the ledger has not seen can sign only
+ * with that master key.
+ *
+ * The single-signer path follows `Transactor::checkSingleSign`: a `RegularKey`
+ * match is accepted first, including when `RegularKey` equals the account and
+ * the master key is disabled.
+ */
 async function assertSigningKeyAuthorized(
   fetchAccountState: FetchAccountState,
   network: string,
@@ -497,9 +509,11 @@ async function assertSigningKeyAuthorized(
     known?: XrplAccountState | null;
     /** Error code to fail with (multisig callers pass their own). */
     code?: ExactErrorCode;
+    /** Use rippled's multisig signer check instead of the single-signer check. */
+    multiSign?: boolean;
   } = {},
 ): Promise<void> {
-  const { known, code = "signer_not_authorized" } = opts;
+  const { known, code = "signer_not_authorized", multiSign = false } = opts;
   const signAddr = deriveAddress(signingPubKey);
   const state = known ?? (await fetchAccountState(network, account));
   if (!state || !state.exists) {
@@ -507,6 +521,17 @@ async function assertSigningKeyAuthorized(
     if (signAddr !== account)
       fail(code, `key for ${account} is not its master key`);
     return;
+  }
+  if (multiSign) {
+    // Master-key branch: RegularKey is not consulted, including when it
+    // equals the account.
+    if (signAddr === account) {
+      if (state.masterDisabled)
+        fail(code, `signing key is not authorized for ${account}`);
+      return;
+    }
+    if (state.regularKey === signAddr) return;
+    fail(code, `signing key is not authorized for ${account}`);
   }
   if (state.regularKey && state.regularKey === signAddr) return;
   if (signAddr === account && !state.masterDisabled) return;

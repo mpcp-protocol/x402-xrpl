@@ -33,10 +33,12 @@ package:
   duplicate signer is `…_multisig_signer_not_authorized`, and a malformed
   `Signer` entry is `…_multisig_signature_invalid`, in both.
 - Cases cover quorum, SignerList membership, signatures, malformed `Signer`
-  entries, duplicates, key authorization (master, disabled master,
-  RegularKey, and a signer account not on the ledger signing with its own or
-  another key), payer existence, `Signers` order by account ID, the 32-entry cap, payer
-  self-signing, and a non-empty top-level `SigningPubKey`.
+  entries, duplicates, key authorization (master, disabled master, disabled
+  master whose `RegularKey` equals the signer, RegularKey, a key that matches
+  neither the signer nor its RegularKey, and a signer account not on the
+  ledger signing with its own or another key), payer existence, `Signers`
+  order by account ID, the 32-entry cap, payer self-signing, and a non-empty
+  top-level `SigningPubKey`.
 
 Keys come from fixed test-only seeds and ed25519 signatures are
 deterministic, so `pnpm vectors:exact-multisig`
