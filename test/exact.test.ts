@@ -140,6 +140,25 @@ test("regular key is accepted", async () => {
   assert.equal(r.ok, true);
 });
 
+test("single-sign accepts a disabled master key when RegularKey equals the account", async () => {
+  // checkSingleSign matches RegularKey before it looks at lsfDisableMaster.
+  // The multisig path does not. This payment stays on the single-sign path.
+  const payer = wallet();
+  const blob = singleSigned(baseTx(payer.address, payTo), payer);
+  const r = await verifyExactPayload({
+    requirements: reqXrp(),
+    payload: { signedTxBlob: blob },
+    fetchAccountState: states({
+      [payer.address]: funded({
+        masterDisabled: true,
+        regularKey: payer.address,
+      }),
+    }),
+    validatedLedgerIndex: LEDGER,
+  });
+  assert.equal(r.ok, true);
+});
+
 // ── multisig (engagement-account shape) ───────────────────────────────────────
 
 // a1 sorts before a2 by account ID, so [a1, a2] is a valid Signers order.
@@ -278,6 +297,107 @@ test("listed signer using a disabled master key → multisig_signer_not_authoriz
     verifyExactPayload({
       requirements: reqXrp(),
       payload: { signedTxBlob: blob },
+      fetchAccountState: states(map),
+      validatedLedgerIndex: LEDGER,
+    }),
+  );
+});
+
+/**
+ * Multisig signer-key checks, matched to rippled `Transactor::checkMultiSign`
+ * in `src/libxrpl/tx/Transactor.cpp`:
+ * https://github.com/XRPLF/rippled/blob/09606be2bef50bd6f506f129105c475af4e70cdb/src/libxrpl/tx/Transactor.cpp#L1149-L1306
+ *
+ * A public key that derives to the signer account is the master key. The
+ * master-key branch does not read `sfRegularKey`: a missing account is
+ * accepted, and `lsfDisableMaster` returns `tefMASTER_DISABLED` even when
+ * `RegularKey` equals the account. Any other key is accepted only when the
+ * account exists and the key derives to `sfRegularKey`.
+ *
+ * Ids follow `conformance/exact_multisig_vectors.json` (`multisig_<case>`).
+ * Cases already in that file are named here too so this block is the
+ * checkMultiSign set.
+ */
+test("multisig_unfunded_signer_master_key: absent signer account, master key", async () => {
+  const map = engState();
+  delete map[a2.address];
+  const r = await verifyExactPayload({
+    requirements: reqXrp(),
+    payload: { signedTxBlob: multiSigned(engTx(), [a1, a2]) },
+    fetchAccountState: states(map),
+    validatedLedgerIndex: LEDGER,
+  });
+  assert.equal(r.ok, true);
+});
+
+test("multisig_signer_master_disabled_regular_key_self: disabled master key refused when RegularKey equals the signer", async () => {
+  const map = engState();
+  map[a2.address] = funded({
+    masterDisabled: true,
+    regularKey: a2.address,
+  });
+  await rejects(
+    "multisig_signer_not_authorized",
+    verifyExactPayload({
+      requirements: reqXrp(),
+      payload: { signedTxBlob: multiSigned(engTx(), [a1, a2]) },
+      fetchAccountState: states(map),
+      validatedLedgerIndex: LEDGER,
+    }),
+  );
+});
+
+test("multisig_at_quorum: funded signer with master key enabled", async () => {
+  const map = engState();
+  map[a2.address] = funded({ masterDisabled: false, regularKey: null });
+  const r = await verifyExactPayload({
+    requirements: reqXrp(),
+    payload: { signedTxBlob: multiSigned(engTx(), [a1, a2]) },
+    fetchAccountState: states(map),
+    validatedLedgerIndex: LEDGER,
+  });
+  assert.equal(r.ok, true);
+});
+
+test("multisig_signer_regular_key: disabled master, signature is the RegularKey", async () => {
+  const map = engState();
+  const regular = wallet();
+  map[a2.address] = funded({
+    masterDisabled: true,
+    regularKey: regular.address,
+  });
+  const r = await verifyExactPayload({
+    requirements: reqXrp(),
+    payload: {
+      signedTxBlob: multiSigned(engTx(), [
+        a1,
+        { as: a2.address, key: regular },
+      ]),
+    },
+    fetchAccountState: states(map),
+    validatedLedgerIndex: LEDGER,
+  });
+  assert.equal(r.ok, true);
+});
+
+test("multisig_signer_key_matches_neither: key is neither the signer nor its RegularKey", async () => {
+  const map = engState();
+  const regular = wallet();
+  const other = wallet();
+  map[a2.address] = funded({
+    masterDisabled: false,
+    regularKey: regular.address,
+  });
+  await rejects(
+    "multisig_signer_not_authorized",
+    verifyExactPayload({
+      requirements: reqXrp(),
+      payload: {
+        signedTxBlob: multiSigned(engTx(), [
+          a1,
+          { as: a2.address, key: other },
+        ]),
+      },
       fetchAccountState: states(map),
       validatedLedgerIndex: LEDGER,
     }),
